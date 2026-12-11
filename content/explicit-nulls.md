@@ -510,13 +510,15 @@ class Box:
       val a: String = x   // error: `x` may be mutated between the check and the use
 ```
 
-`@stableNull` (§3.2) is the opt-in that lifts this restriction, at the cost of soundness.
+`@stableNull` (§3.2) is the opt-in that lifts this restriction, for fields that are never reset to
+`null` after they become non-null.
 
 ##### 3.2 Mutable fields and `@stableNull`
 
 A mutable *field* (`var` member of a class) is not trackable by default, because a concurrent
 thread, a reentrant call, or unrelated code reachable from the same reference could assign `null`
-between the check and the use. The annotation `scala.annotation.stableNull` opts a field in:
+between the check and the use. The annotation `scala.annotation.stableNull` opts a field in, in
+exchange for a restriction on assignments to it:
 
 ```scala
 import scala.annotation.stableNull
@@ -526,14 +528,20 @@ class A:
   def getS: String =
     if s == null then s = ""
     s   // s: String
+  def reset(): Unit =
+    s = null   // error: `s` is @stableNull; null cannot be assigned to it
 ```
+
+The initializer of a `@stableNull` field may be `null`, but every subsequent assignment to it must
+be non-null: the type of the assigned expression must conform to the non-nullable version of the
+field's declared type.
 
 An annotated field is tracked whenever it is accessed through a stable prefix.
 
-`@stableNull` is unsound by construction, and is documented as such. It exists because the
-alternative, a `var` field used as a lazily-initialized cache, which is a common
-mutable-nullable idiom, is otherwise impossible to express without an unchecked `.nn` on every
-read. Its intended use is a field local to a class where `null` means "not yet computed". It was
+`@stableNull` exists because a `var` field used as a lazily-initialized cache is a common
+mutable-nullable idiom, and is otherwise impossible to express without an unchecked `.nn` on every
+read. Its intended use is a field where `null` means "not yet computed", and which, once computed,
+is never reset. The annotation was
 introduced privately in [scala/scala3#23528](https://github.com/scala/scala3/pull/23528) for the
 3.8 standard library migration and made public in
 [scala/scala3#25886](https://github.com/scala/scala3/pull/25886).
@@ -1012,14 +1020,12 @@ known holes are:
 
 3. **Relaxed Java overriding** (§4.4).
 
-4. **`@stableNull`** (§3.2).
-
-5. **Arrays** (§5.1 below), whose uninitialized elements are `null` at a non-nullable
+4. **Arrays** (§5.1 below), whose uninitialized elements are `null` at a non-nullable
    element type.
 
-6. **Casts, reflection and deserialization**, which can place a `null` at any reference type.
+5. **Casts, reflection and deserialization**, which can place a `null` at any reference type.
 
-7. **`unsafeNulls` scopes** (§2), by design.
+6. **`unsafeNulls` scopes** (§2), by design.
 
 The goal is not to close all of these but to reduce unsoundness to specific identifiable cases such as these.
 
